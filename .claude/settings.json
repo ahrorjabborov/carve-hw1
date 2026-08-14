@@ -1,0 +1,58 @@
+{
+  "permissions": {
+    "defaultMode": "default",
+    "disableBypassPermissionsMode": "disable",
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(**/*.p12)",
+      "Read(**/*.cer)",
+      "Read(**/*.mobileprovision)",
+      "Read(~/Library/Keychains/**)",
+      "Read(~/Library/MobileDevice/**)",
+      "Bash(rm *)",
+      "Bash(rmdir *)",
+      "Bash(git reset --hard*)",
+      "Bash(git clean -*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f *)",
+      "Bash(git filter-branch*)",
+      "Bash(git checkout -- *)",
+      "Bash(curl *)",
+      "Bash(wget *)",
+      "Bash(pod *)",
+      "Bash(carthage *)",
+      "Edit(naive/**)",
+      "Edit(evidence/**)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(git commit *)",
+      "Bash(brew install *)",
+      "Bash(swift package *)",
+      "Bash(xcrun simctl erase *)",
+      "Bash(xcrun simctl delete *)",
+      "Edit(**/project.pbxproj)",
+      "Edit(fixtures/**)",
+      "Edit(SPEC.md)",
+      "Edit(AGENTS.md)"
+    ],
+    "allow": [
+      "Bash(xcodebuild *)",
+      "Bash(xcrun simctl boot *)",
+      "Bash(xcrun simctl install *)",
+      "Bash(xcrun simctl launch *)",
+      "Bash(xcrun simctl terminate *)",
+      "Bash(xcrun simctl location *)",
+      "Bash(xcrun simctl privacy *)",
+      "Bash(xcrun simctl io *)",
+      "Bash(xcrun simctl list *)",
+      "Bash(swift format *)",
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "Bash(git log *)"
+    ]
+  }
+}
