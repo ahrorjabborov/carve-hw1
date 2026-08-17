@@ -41,6 +41,12 @@ final class FakeLocationSource: LocationSource {
     permission = .denied
     onPermissionChange?(permission)
   }
+
+  /// Человек выключил «Точное геопозиционирование» или истекло «Разрешить один раз».
+  func reduceAccuracy() {
+    permission = .reducedAccuracy
+    onPermissionChange?(permission)
+  }
 }
 
 @MainActor
@@ -181,6 +187,56 @@ struct RecordingFlowTests {
     #expect(record.endedAt == points[points.count - 1].t)
   }
 
+  @Test("«Продолжить» дописывает тот же файл, разрыв в длительность не попал")
+  func resumeAppendsToSameTrack() throws {
+    let root = try makeRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root)
+
+    // До убийства процесса: 60 точек, 59 секунд.
+    let before = Fixtures.leg(count: 60, from: Fixtures.origin, speedMps: 15, verticalMps: -3)
+    let writer = try store.openTrack(id: "orphan", timeZone: TimeZone(secondsFromGMT: 3600)!)
+    for point in before { try writer.append(point) }
+    writer.close()
+
+    let source = FakeLocationSource()
+    let model = AppModel(store: store, location: source)
+    #expect(model.unfinishedID == "orphan")
+
+    model.resumeUnfinished()
+    #expect(model.engine.phase == .waitingForFix)
+
+    // Человек открыл приложение через пять минут — это разрыв, а не катание.
+    let resumeOrigin = TrackPoint(
+      t: before[before.count - 1].t.addingTimeInterval(300),
+      lat: before[before.count - 1].lat,
+      lon: before[before.count - 1].lon,
+      alt: before[before.count - 1].alt,
+      hAcc: 5,
+      vAcc: 5,
+      spd: -1,
+      spdAcc: -1
+    )
+    let after = Fixtures.leg(count: 60, from: resumeOrigin, speedMps: 15, verticalMps: -3)
+    source.emit(after)
+    #expect(model.engine.phase == .recording)
+    model.engine.stop()
+
+    // Файл трека остался один и тот же, точки дописаны в него.
+    let tracks = try FileManager.default.contentsOfDirectory(
+      atPath: store.tracksDirectoryURL.path()
+    )
+    #expect(tracks == ["orphan.jsonl"])
+    let text = try String(contentsOf: store.trackURL(for: "orphan"), encoding: .utf8)
+    #expect(text.split(separator: "\n").count == 120)
+
+    // 59 + 59 секунд катания; пятиминутный разрыв вычтен.
+    let record = try #require(model.records.first)
+    #expect(record.id == "orphan")
+    #expect(record.durationSec == 118)
+    #expect(model.unfinishedID == nil)
+  }
+
   @Test("Удаление записи свайпом убирает и строку списка, и файл трека")
   func deleteRemovesEverything() throws {
     let root = try makeRoot()
@@ -198,6 +254,83 @@ struct RecordingFlowTests {
 
     #expect(model.records.isEmpty)
     #expect(FileManager.default.fileExists(atPath: store.trackURL(for: record.id).path()) == false)
+  }
+
+  @Test("Неточная геолокация блокирует старт: запись не начинается")
+  func reducedAccuracyBlocksStart() throws {
+    let root = try makeRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = FakeLocationSource(permission: .reducedAccuracy)
+    let model = AppModel(store: SessionStore(root: root), location: source)
+
+    #expect(model.canStart == false)
+
+    model.engine.start()
+
+    // Ни ожидания фикса, ни подписки на обновления: объяснение вместо записи.
+    #expect(model.engine.phase == .idle)
+    #expect(source.isUpdating == false)
+  }
+
+  @Test("Точную геолокацию выключили на ходу: запись остановлена как при отзыве прав")
+  func losingPreciseAccuracyStopsRecording() throws {
+    let root = try makeRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = FakeLocationSource()
+    let model = AppModel(store: SessionStore(root: root), location: source)
+
+    model.engine.start()
+    let points = Fixtures.leg(count: 50, from: Fixtures.origin)
+    source.emit(points)
+    source.reduceAccuracy()
+
+    #expect(model.engine.phase == .idle)
+    #expect(model.engine.interruption == .permissionLost)
+    #expect(model.records.first?.endedAt == points[points.count - 1].t)
+  }
+
+  @Test("Разрешение, выданное снаружи, само запись не начинает")
+  func externalGrantDoesNotStartRecording() throws {
+    let root = try makeRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root)
+    let source = FakeLocationSource(permission: .denied)
+    let model = AppModel(store: store, location: source)
+
+    // Человек ничего не нажимал — просто включил геолокацию в Настройках.
+    source.permission = .granted
+    source.onPermissionChange?(.granted)
+
+    #expect(model.engine.phase == .idle)
+    #expect(source.isUpdating == false)
+    // Ни файла трека, ни фантомной незавершённой записи после такого не остаётся.
+    let relaunched = AppModel(store: SessionStore(root: root), location: FakeLocationSource())
+    #expect(relaunched.unfinishedID == nil)
+  }
+
+  @Test("После ответа на системный запрос запись начинается — но только если её просили")
+  func startAfterSystemPrompt() throws {
+    let root = try makeRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = FakeLocationSource(permission: .notAsked)
+    let model = AppModel(store: SessionStore(root: root), location: source)
+
+    model.engine.start()  // здесь всплывает системный запрос
+    #expect(model.engine.phase == .waitingForFix)
+    #expect(source.isUpdating)
+  }
+
+  @Test("Отказ в правах блокирует старт")
+  func deniedBlocksStart() throws {
+    let root = try makeRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let source = FakeLocationSource(permission: .denied)
+    let model = AppModel(store: SessionStore(root: root), location: source)
+
+    #expect(model.canStart == false)
+    model.engine.start()
+    #expect(model.engine.phase == .idle)
+    #expect(source.isUpdating == false)
   }
 
   @Test("Заметка переживает перезапуск приложения")

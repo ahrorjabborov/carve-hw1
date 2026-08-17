@@ -45,7 +45,7 @@ struct RecordingView: View {
             + "что геолокация включена."
         )
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.supportingText)
         .multilineTextAlignment(.center)
         Button("Отменить старт") { model.engine.cancelWaitingForFix() }
       }
@@ -83,7 +83,7 @@ struct RecordingView: View {
       )
     }
     .font(.subheadline)
-    .foregroundStyle(.secondary)
+    .foregroundStyle(Color.supportingText)
   }
 
   private var stopButton: some View {

@@ -15,15 +15,26 @@ struct SessionListView: View {
     .navigationTitle("Carve")
   }
 
+  /// Своя вёрстка вместо `ContentUnavailableView`: у системной пояснение рисуется
+  /// цветом `.secondary`, который не проходит порог контраста 4,5:1 в светлой теме.
   private var emptyState: some View {
-    ContentUnavailableView {
-      Label("Записей пока нет", systemImage: "figure.skiing.downhill")
-    } description: {
+    VStack(spacing: 16) {
+      Image(systemName: "figure.skiing.downhill")
+        .font(.system(size: 52))
+        .foregroundStyle(Color.supportingText)
+      Text("Записей пока нет")
+        .font(.title3.weight(.semibold))
       Text(
         "Carve пишет GPS-трек катания и считает по нему длительность, дистанцию спуска, "
           + "суммарный перепад, максимальную и среднюю скорость."
       )
+      .font(.subheadline)
+      .foregroundStyle(Color.supportingText)
+      .multilineTextAlignment(.center)
+      .fixedSize(horizontal: false, vertical: true)
     }
+    .padding(32)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
   private var list: some View {
@@ -52,11 +63,11 @@ struct SessionRow: View {
         .font(.headline)
       Text(summary)
         .font(.subheadline)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.supportingText)
       if !record.note.isEmpty {
         Text(record.note)
           .font(.footnote)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(Color.supportingText)
           .lineLimit(1)
       }
     }

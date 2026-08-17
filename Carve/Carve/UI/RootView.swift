@@ -36,9 +36,9 @@ struct RootView: View {
     .alert(prompt?.title ?? "", isPresented: promptBinding) {
       switch prompt {
       case .unfinished:
-        // Шаг 7 добавляет сюда вторую кнопку «Продолжить». Она — единственная часть
-        // этого диалога, которая режется по резервному плану; «Закрыть» относится
-        // к ядру и остаётся при любом раскладе.
+        // «Продолжить» — единственная часть этого диалога, которая режется по резервному
+        // плану; «Закрыть» относится к ядру и остаётся при любом раскладе.
+        Button("Продолжить") { model.resumeUnfinished() }
         Button("Закрыть") { model.closeUnfinished() }
       case .brokenStorage:
         Button("Понятно") { model.acknowledgeBrokenStorage() }
@@ -175,7 +175,7 @@ private struct PermissionNotice: View {
     VStack(alignment: .leading, spacing: 8) {
       Text(text)
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color.supportingText)
         .fixedSize(horizontal: false, vertical: true)
       Button(action, action: handler)
         .font(.footnote.weight(.semibold))

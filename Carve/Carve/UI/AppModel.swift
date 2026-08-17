@@ -92,6 +92,17 @@ final class AppModel {
     reload()
   }
 
+  /// Ветка «Продолжить». Режется по резервному плану целиком — вместе с кнопкой в диалоге
+  /// и `RecordingEngine.resumeUnfinished`, ядра это не затрагивает.
+  func resumeUnfinished() {
+    guard let id = unfinishedID else { return }
+    engine.resumeUnfinished(id: id)
+    // Запись снова в работе, поэтому вопрос снимается: трек перестаёт быть сиротой
+    // не в момент ответа, а в момент, когда его закроют.
+    unfinishedID = nil
+    unfinishedPreview = nil
+  }
+
   // MARK: - Заметка
 
   /// Заметка сохраняется по мере ввода с задержкой в секунду: писать индекс на каждую

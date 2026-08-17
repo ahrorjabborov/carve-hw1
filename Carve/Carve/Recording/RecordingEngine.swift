@@ -64,6 +64,12 @@ final class RecordingEngine {
   private var lastValidPointTime: Date?
   private var waitingSince: Date?
   private var ticker: Task<Void, Never>?
+  /// Продолжение, отложенное до ответа на системный запрос разрешения.
+  private var pendingResumeID: String?
+  /// Старт, отложенный до ответа на системный запрос. Без этого флага запись начиналась бы
+  /// сама на **любом** появлении разрешения — например когда человек включил геолокацию
+  /// в Настройках через час, ничего в приложении не нажимая.
+  private var pendingStart = false
 
   /// «Ищем спутники» дольше двух минут — порог из `SPEC.md`.
   private let fixTimeoutSec: TimeInterval = 120
@@ -96,6 +102,7 @@ final class RecordingEngine {
 
     switch location.permission {
     case .notAsked:
+      pendingStart = true
       location.requestAuthorization()
       return
     case .denied, .reducedAccuracy:
@@ -142,6 +149,56 @@ final class RecordingEngine {
     }
   }
 
+  /// Продолжает найденный трек-сироту: новые точки дописываются **в тот же файл**,
+  /// а промежуток между последней старой и первой новой точкой оказывается разрывом
+  /// и в длительность не войдёт — этим занимается сам расчёт, отдельного кода не нужно.
+  func resumeUnfinished(id: String) {
+    guard phase == .idle else { return }
+    interruption = nil
+    fixSearchTimedOut = false
+
+    switch location.permission {
+    case .notAsked:
+      pendingResumeID = id
+      location.requestAuthorization()
+      return
+    case .denied, .reducedAccuracy:
+      return
+    case .granted:
+      break
+    }
+
+    do {
+      let zone = try store.trackTimeZone(id: id) ?? .current
+      // Состояние расчёта восстанавливается прогоном уже записанных точек: иначе живые
+      // числа на экране начались бы с нуля, как будто предыдущего куска не было.
+      var restored = DescentCalculator()
+      var first: Date?
+      var last: Date?
+      try store.forEachPoint(inTrack: id) { point in
+        restored.consume(point)
+        if first == nil { first = point.t }
+        last = point.t
+      }
+
+      writer = try store.openTrack(id: id, timeZone: zone)
+      calculator = restored
+      sessionID = id
+      sessionZone = zone
+      firstPointTime = first
+      lastPointTime = last
+      lastValidPointTime = nil
+      quality = .noFix
+      waitingSince = Date()
+      phase = .waitingForFix
+      refreshLive()
+      location.startUpdating()
+      startTicking()
+    } catch {
+      interruption = .diskFailure(error.localizedDescription)
+    }
+  }
+
   // MARK: - Приём точек
 
   private func beginWaitingForFix() {
@@ -166,6 +223,10 @@ final class RecordingEngine {
 
       if writer == nil {
         guard startTrack(with: point) else { return }
+      } else if phase == .waitingForFix {
+        // Продолжение: файл уже открыт, ждали только первую точку после разрыва.
+        phase = .recording
+        fixSearchTimedOut = false
       }
 
       do {
@@ -210,9 +271,9 @@ final class RecordingEngine {
     live.descentDistanceM = partial.descentDistanceM
     live.descentM = partial.descentM
     live.maxSpeedMps = partial.maxSpeedMps
-    if let first = firstPointTime, let last = lastPointTime {
-      live.elapsedSec = last.timeIntervalSince(first)
-    }
+    // Длительность берётся у расчёта, а не считается как «последняя минус первая»:
+    // после продолжения записи разрыв не должен попадать в таймер на экране.
+    live.elapsedSec = partial.durationSec
   }
 
   private func refreshQuality() {
@@ -276,8 +337,22 @@ final class RecordingEngine {
   private func permissionChanged(to permission: LocationPermission) {
     switch phase {
     case .idle:
-      // Человек только что ответил на системный запрос — можно начинать.
-      if permission == .granted { beginWaitingForFix() }
+      // Начинаем только если человек действительно нажал «старт» или «продолжить»
+      // и мы ждём ответа на системный запрос. Разрешение, выданное снаружи — в Настройках
+      // или командой, — запись не запускает: он её не просил.
+      guard permission == .granted else {
+        pendingStart = false
+        pendingResumeID = nil
+        return
+      }
+      if let id = pendingResumeID {
+        pendingResumeID = nil
+        pendingStart = false
+        resumeUnfinished(id: id)
+      } else if pendingStart {
+        pendingStart = false
+        beginWaitingForFix()
+      }
     case .waitingForFix, .recording:
       // Права отозвали, выключили точную геолокацию или истекло «Разрешить один раз».
       // Молча продолжать нечего: сессия закрывается по последней точке.
@@ -306,6 +381,8 @@ final class RecordingEngine {
     writer?.close()
     writer = nil
     waitingSince = nil
+    pendingResumeID = nil
+    pendingStart = false
   }
 
   private func startTicking() {
